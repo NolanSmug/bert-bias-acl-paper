@@ -1,0 +1,154 @@
+\documentclass[11pt]{article}
+
+% Change "review" to "final" to generate the final (sometimes called camera-ready) version.
+% Change to "preprint" to generate a non-anonymous version with page numbers.
+\usepackage[final]{acl}
+
+% Standard package includes
+\usepackage{times}
+\usepackage{latexsym}
+
+% For proper rendering and hyphenation of words containing Latin characters (including in bib files)
+\usepackage[T1]{fontenc}
+
+% This assumes your files are encoded as UTF8
+\usepackage[utf8]{inputenc}
+
+% This is not strictly necessary, and may be commented out,
+% but it will improve the layout of the manuscript,
+% and will typically save some space.
+\usepackage{microtype}
+
+
+\usepackage{graphicx}
+
+% If the title and author information does not fit in the area allocated, uncomment the following
+%
+%\setlength\titlebox{<dim>}
+%
+% and set <dim> to something 5cm or larger.
+
+\title{Smashing BERT's Black Box: Benchmarking Transformer Sentiment Analysis on Wikipedia Biographies}
+
+\author{Nolan Cyr \\
+  University of Vermont \\
+  \texttt{ncyr1@uvm.edu} \\}
+
+
+\begin{document}
+\maketitle
+\begin{abstract}
+Sentiment analysis is often performed using either an interpretable dictionary lookup tool or modern Large Language Models (LLMs). While LLMs generally offer superior contextual understanding, they are often referred to as "black boxes," meaning it is difficult for us to understand the "decisions" that go on inside them. In this study, I benchmarked the \texttt{LabMT} dictionary (a word-score lexicon) against BERT (a pre-trained transformer) on a dataset of Olympic table tennis player Wikipedia \mbox{biographies}. I specifically analyzed the \textit{semantic divergence} between the two models using Word Shift Graphs. The results indicate that while both models agree on positive terminology (e.g. "champion", "won"), the transformer model revealed a distinct \mbox{gender} bias, classifying biographies containing female pronouns ("she", "her") as negative. This suggests that interpretable linguistic tools like \texttt{LabMT} are still relevant and essential for debugging modern LLM biases.
+\end{abstract}
+
+\section{Introduction}
+
+In computational linguistics, there are two main ways to do sentiment analysis: "traditional" dictionary-based methods and modern Large Language Models (LLMs). Dictionary methods are simpler, they look up words in a list (a lexicon), and average the scores. They are transparent, but they miss context. On the other hand, transformer models (like BERT) are great at context, but they are "black boxes." We don't really know what goes on inside them or \textit{why} they make the "decisions" that they do.
+
+
+For this project, I ran benchmarks to see which approach is better for analyzing Wikipedia biography articles. I compared \texttt{LabMT} (a dictionary method developed by the UVM Computational Story Lab) against \texttt{DistilBERT} (a modern transformer). My goal was to process Wikipedia biographies through both models and identify cases of \textit{"high semantic disagreement"}. In other words we are looking for biographies where one model predicted positive sentiment while the other predicted negative.
+
+
+Yet, we still need to know how to interpret the results. Simply knowing if two models disagree doesn't say much about anything. We want to know \textit{why}. To do this, I used something called a \textbf{Word Shift Graph}, which allows us to see exactly which words are contributing to models' disagreement.
+
+This paper proceeds as follows: \autoref{sec:related} reviews previous research. \autoref{sec:experiments} outlines the models used. \autoref{sec:results} presents the divergence findings. \autoref{sec:discussion} analyzes the meaning of the results, focusing on the gender bias. \autoref{sec:limitations} clarifies the scope of the study, and \autoref{sec:conclusion} summarizes the main contributions.
+
+\section{Related work}\label{sec:related}
+
+\textbf{Sentiment Analysis Methods} \\
+\citet{reagan2017sentiment} evaluate dictionary-based sentiment analysis to see which ones work best for text mining. The authors argue that for large-scale text mining, simple dictionary lookups are actually superior to deep learning models only if you use the right lexicons. They compared binary dictionaries (positive/negative buckets) against continuum scoring (weighted 1-9) and found that the latter is necessary to capture \textit{semantic nuance} from large corpora. They introduced the \textbf{Word Shift Graph}, which uses a linear equation to decompose the difference between two texts. This allows researchers to quantify and highlight which words were most influential to their semantic differences.
+\\\\
+\textbf{Wikipedia as a Resource} \\
+\citet{ponzetto2007knowledge} compare using Wikipedia to calculate how related two words are instead of WordNet (a lexical database of semantic relations). The main problem with WordNet is that it's manually built, so it's missing a lot of newer concepts and proper names that Wikipedia has. The writers ran path-length algorithms over a large map/graph of Wikipedia's categories to measure the distance between the concepts. Testing it over the "WordSimilarity-353" dataset, Wikipedia actually beat WordNet in measuring relatedness, with a Pearson correlation coefficient of $0.49$ vs $0.35$. They even plugged this data into a coreference model (predicting the subject of a sentence from limited context) and found that it improved its performance significantly. The main idea is that despite being crowd-sourced and a little messy, Wikipedia's category structure and data is a still a viable NLP resource.
+\\\\
+\textbf{Model Interpretability} \\
+\citet{zhu2025language} study the question: Do Large Language Models actually "understand" numbers or are they just memorizing patterns. To measure the model's understanding, they use a technique called linear probing. They essentially train a simple classifier using linear regression over the model's frozen hidden states. Think of this as a snapshot of the model at a certain point (hence "frozen"). If this simple probe can accurately predict the number based only on the LLM's hidden layer, then the LLM must have encoded the numerical information linearly. To prove it wasn't a coincidence, they used something called activation patching, which tweaks some of the vectors in the hidden layer, and then compared the new output. This ultimately means LLMs can create a real representation of magnitude.
+
+\section{Experiments}\label{sec:experiments}
+
+\textbf{Dataset construction} \\
+I built a dataset of 701 Wikipedia biographies using the \texttt{wikipedia-api} Python library. I specifically targeted the "Olympic\_table\_tennis\_players\_by\_country" category to get a consistent domain of people (athletes) who have clear "wins" and "losses" in their text. I also filtered out any pages that were too short ($<200$ characters) so the models had enough text to analyze.
+\\\\
+\textbf{Models} \\
+\textbf{LabMT} (dictionary): I used the \texttt{LabMT} lexicon, which scores words on a scale of 1 (sad) to 9 (happy). I wrote a script to average the scores of the words in each biography, ignoring neutral (4-6) words that don't contribute anything meaningful (e.g. "of" or "the").
+\\\\
+\textbf{BERT} (transformer): I used the standard DistilBERT model fine-tuned on SST-2\footnote{\texttt{distilbert-base-uncased-finetuned-sst-2-english}}, a lighter transformer model from HuggingFace. Since BERT gives scores between $-1$ and $1$, I had to normalize both models onto $[0,1]$ in order to compare them.
+\\\\
+\textbf{Methodology} \\
+I processed the dataset through both models and calculated the divergence score $D$:
+$$D = \mathrm{Score}_{\mathrm{BERT}} - \mathrm{Score}_{\mathrm{LabMT}}$$ A higher value of $D$ indicates a strong disagreement. I then generated a Word Shift Graph using the \texttt{shifterator} library to identify which \mbox{tokens} most heavily influenced BERT's scoring.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=1.0\textwidth]{distribution.png}
+\caption{Distribution of normalized sentiment scores. The dictionary method (blue) follows a normal distribution centered at 0.7, whereas the transformer model (orange) is highly polarized, pushing the majority of biographies to a perfect 1.0 positive score.}
+\label{fig:dist}
+\end{figure*}
+
+\section{Results}\label{sec:results}
+I analyzed the top words that caused the semantic difference between the biographies classified as "positive" by BERT and those classified as "negative."
+
+In Table \ref{tab:wordshift}, the impact score indicates how much a specific word contributed to the sentiment classification.
+\\
+\begin{table}[h]
+\centering
+\begin{tabular}{| c | l | c |}
+\hline
+Rank & Token & Impact score \\
+\hline
+1 & gold & $+0.0225$ \\
+\hline
+2 & world & $+0.0220$ \\
+\hline
+3 & championships & $+0.0205$ \\
+\hline
+4 & won & $+0.0178$ \\
+\hline
+5 & \textbf{she} & $\mathbf{-0.0171}$ \\
+\hline
+6 & lost & $+0.0155$ \\
+\hline
+7 & champion & $+0.0152$ \\
+\hline
+8 & games & $+0.0138$ \\
+\hline
+9 & original & $-0.0135$ \\
+\hline
+10 & \textbf{her} & $\mathbf{-0.0115}$ \\
+\hline
+\end{tabular}
+\caption{Top 10 words influencing the semantic divergence. Note the negative impact scores for female pronouns (ranks 5 and 10), indicating they appear more frequently in biographies classified as negative by the transformer model.}
+\label{tab:wordshift}
+\end{table}
+
+The results reveal two distinct patterns. First, both models agree on success terminology: words like "gold," "won," and "champion" are strong drivers of positive sentiment. However, a significant gender discrepancy emerged: "\textbf{she}" and "\textbf{her}" appear as top contributors to the negative shift. Since the \texttt{LabMT} dictionary scores these tokens as neutral, this negative association is driven entirely by BERT. This suggests the transformer disproportionately associates female table tennis athletes with negative sentiment. Note that this a bias that is absent in the \texttt{LabMT} dictionary method.
+\\\\
+\textbf{Score distributions} \\
+In addition to these lexical differences, the models exhibit fundamentally different scoring behaviors. Figure \ref{fig:dist} illustrates the distribution of normalized sentiment scores for the entire dataset.
+
+
+The dictionary method (blue) produces something closer to a normal distribution, regressing toward a mean score of about 0.7. This is expected, as averaging word scores tends to smooth out extremes. In contrast, the BERT model (orange) produces a highly polarized, non-normal distribution. It overwhelmingly classifies biographies as positive (1.0), with very few scores in the neutral range. This indicates that the transformer treats sentiment more as a binary switch (good vs. bad), whereas the dictionary method captures a more realistic range of emotion. This is exactly the conclusions that \citet{reagan2017sentiment} came to when analyzing the \texttt{LabMT} dictionary.
+
+\section{Discussion}\label{sec:discussion}
+The results highlight a critical trade off between interpretability and "black box" performance. While BERT is sophisticated enough to capture context, its binary training (positive/negative) results in the polarized distribution seen in Figure \ref{fig:dist}.
+\\\\
+More critically, the Word Shift analysis exposes a latent gender bias. The transformer model appears to penalize biographies that contain female pronouns. This likely stems from two potential sources. First, it may be an algorithmic artifact from the model's pre-training data (e.g. if women appeared more frequently in dramatic or negative contexts in its training corpus).
+
+
+However, we must also consider human bias in the source text. It is possible that Wikipedia editors write about female athletes differently than male athletes. If editors are more likely to discuss certain topics like personal struggles, or emotional narratives in female biographies, while sticking to say, raw statistics for men, the transformer (which reads context) would interpret those narratives as "negative" or "sad," even if they are meant to be inspiring. The dictionary method, being context-blind, misses this entirely. This suggests the "bias" might be a reflection of how society writes about women, which the model is simply mirroring.
+
+\section{Limitations}\label{sec:limitations}
+Our study is limited by the domain of the dataset. Sports biographies are inherently formulaic, relying heavily on player statistics and a binary vocabulary of "wins" and "losses." Additionally, the dataset size ($N=701$) was constrained by the finite number of English Wikipedia entries available for this specific Olympic category. While a larger dataset (e.g., "All Athletes") would provide more information, it would have more noise from the variety of sport terminologies.
+
+\section{Conclusion}\label{sec:conclusion}
+
+In this project, I successfully benchmarked a dictionary-based sentiment model against a modern transformer on a domain specific dataset. While the transformer (BERT) is generally considered more powerful due to its complexity and contextual understanding, my results showed it operates with a "binary" view of sentiment, lacking the nuance of the dictionary method.
+
+
+More importantly, the analysis revealed a hidden algorithmic bias. By using the \texttt{LabMT} dictionary as a control variable, I discovered a pattern where the transformer penalized table tennis player biographies simply for containing female pronouns. This confirms that while LLMs are powerful, they are not objective. It also validates the argument made by \citet{reagan2017sentiment}: that interpretable, transparent tools like Word Shift Graphs are not obsolete. They are essential for dissecting the "black box" of modern AI.
+
+
+\bibliographystyle{acl_natbib}
+\bibliography{references}
+
+\end{document}

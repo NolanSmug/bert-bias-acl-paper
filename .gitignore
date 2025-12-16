@@ -1,0 +1,13 @@
+*.aux
+*.bbl
+*.blg
+*.log
+*.out
+*.synctex.gz
+*.fls
+*.fdb_latexmk
+
+.ipynb_checkpoints/
+__pycache__/
+*.pyc
+.DS_Store
